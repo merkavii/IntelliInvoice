@@ -62,6 +62,20 @@ class HybridDocumentProcessor:
             if resolved:
                 pytesseract.pytesseract.tesseract_cmd = resolved
 
+    def _resolve_ocr_language(self) -> str:
+        """Keep only installed Tesseract language packs, falling back to 'eng'."""
+        requested = [part.strip() for part in self.settings.ocr_language.split("+") if part.strip()]
+        if not requested:
+            return "eng"
+        try:
+            available = set(pytesseract.get_languages(config=""))
+            valid = [lang for lang in requested if lang in available]
+            if valid:
+                return "+".join(valid)
+        except Exception:
+            pass
+        return requested[0]
+
     def process(self, file_path: Path, extension: str) -> ProcessedDocument:
         ext = extension.lower().lstrip(".")
         if ext == "pdf":
@@ -206,7 +220,7 @@ class HybridDocumentProcessor:
         try:
             data = pytesseract.image_to_data(
                 enhanced,
-                lang=self.settings.ocr_language,
+                lang=self._resolve_ocr_language(),
                 config="--oem 3 --psm 6",
                 output_type=Output.DICT,
             )

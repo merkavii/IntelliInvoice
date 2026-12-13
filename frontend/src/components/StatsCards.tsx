@@ -1,4 +1,6 @@
 import { AlertTriangle, CheckCircle2, DollarSign, FileSpreadsheet } from "lucide-react";
+import { useLanguage } from "../i18n/LanguageContext";
+import { interpolate } from "../i18n/translations";
 import type { DashboardStats } from "../types/invoice";
 
 interface StatsCardsProps {
@@ -6,10 +8,12 @@ interface StatsCardsProps {
 }
 
 export function StatsCards({ stats }: StatsCardsProps) {
+  const { t, lang } = useLanguage();
+  const locale = lang === "fa" ? "fa-IR" : "en-US";
   const total = stats?.total_invoices ?? 0;
   const needsReview = stats?.needs_review_count ?? 0;
   const approvedCount = stats?.approved_count ?? 0;
-  const approvedTotal = Number(stats?.total_approved_amount ?? 0).toLocaleString("en-US", {
+  const approvedTotal = Number(stats?.total_approved_amount ?? 0).toLocaleString(locale, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
@@ -17,30 +21,37 @@ export function StatsCards({ stats }: StatsCardsProps) {
 
   const cards = [
     {
-      title: "Total Invoices",
-      value: String(total),
-      sub: `${stats?.processing_count ?? 0} active in pipeline`,
+      title: t.totalInvoices,
+      value: total.toLocaleString(locale),
+      sub: interpolate(t.activeInPipeline, {
+        count: (stats?.processing_count ?? 0).toLocaleString(locale),
+      }),
       icon: FileSpreadsheet,
       accent: "text-slate-700 dark:text-slate-200",
     },
     {
-      title: "Needs Human Review",
-      value: String(needsReview),
-      sub: `${stats?.failed_count ?? 0} failed / ${stats?.validated_count ?? 0} ready`,
+      title: t.needsHumanReview,
+      value: needsReview.toLocaleString(locale),
+      sub: interpolate(t.failedAndReady, {
+        failed: (stats?.failed_count ?? 0).toLocaleString(locale),
+        ready: (stats?.validated_count ?? 0).toLocaleString(locale),
+      }),
       icon: AlertTriangle,
       accent: needsReview > 0 ? "text-amber-600 dark:text-amber-400" : "text-slate-700 dark:text-slate-200",
     },
     {
-      title: "Approved Volume",
+      title: t.approvedVolume,
       value: `$${approvedTotal}`,
-      sub: `${approvedCount} approved invoices`,
+      sub: interpolate(t.approvedInvoicesCount, {
+        count: approvedCount.toLocaleString(locale),
+      }),
       icon: DollarSign,
       accent: "text-emerald-600 dark:text-emerald-400",
     },
     {
-      title: "Mean OCR Confidence",
-      value: `${avgConfidence}%`,
-      sub: "Weighted across extracted fields",
+      title: t.meanOcrConfidence,
+      value: `${avgConfidence.toLocaleString(locale)}%`,
+      sub: t.weightedConfidenceSub,
       icon: CheckCircle2,
       accent: "text-indigo-600 dark:text-indigo-400",
     },

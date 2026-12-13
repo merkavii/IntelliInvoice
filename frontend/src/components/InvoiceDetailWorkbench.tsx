@@ -13,6 +13,8 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api/client";
+import { useLanguage } from "../i18n/LanguageContext";
+import { interpolate, validationCodeLabels } from "../i18n/translations";
 import type { InvoiceDetail, LineItem } from "../types/invoice";
 import { StatusBadge } from "./StatusBadge";
 
@@ -27,6 +29,8 @@ export function InvoiceDetailWorkbench({
   onBack,
   onUpdated,
 }: InvoiceDetailWorkbenchProps) {
+  const { t, lang } = useLanguage();
+  const locale = lang === "fa" ? "fa-IR" : "en-US";
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -57,6 +61,7 @@ export function InvoiceDetailWorkbench({
     try {
       const data = await api.getInvoice(invoiceId);
       setInvoice(data);
+      setPreviewPage(1);
       setInvoiceNumber(data.invoice_number ?? "");
       setInvoiceDate(data.invoice_date ?? "");
       setDueDate(data.due_date ?? "");
@@ -100,7 +105,7 @@ export function InvoiceDetailWorkbench({
     try {
       const updated = await api.updateInvoice(invoice.id, {
         actor: actor || "reviewer",
-        reason: editReason || "Manual HITL review update",
+        reason: editReason || t.defaultReasonSave,
         invoice_number: invoiceNumber || null,
         invoice_date: invoiceDate || null,
         due_date: dueDate || null,
@@ -118,7 +123,7 @@ export function InvoiceDetailWorkbench({
         })),
       });
       setInvoice(updated);
-      setMessage("Changes saved and deterministic validation re-executed.");
+      setMessage(t.saveSuccessMsg);
       setEditReason("");
       onUpdated();
     } catch (err) {
@@ -136,7 +141,7 @@ export function InvoiceDetailWorkbench({
     try {
       const updated = await api.approveInvoice(invoice.id, actor || "reviewer", editReason || undefined);
       setInvoice(updated);
-      setMessage("Invoice approved.");
+      setMessage(t.approveSuccessMsg);
       onUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Approval failed");
@@ -154,10 +159,10 @@ export function InvoiceDetailWorkbench({
       const updated = await api.rejectInvoice(
         invoice.id,
         actor || "reviewer",
-        editReason || "Rejected during review"
+        editReason || t.defaultReasonReject
       );
       setInvoice(updated);
-      setMessage("Invoice rejected.");
+      setMessage(t.rejectSuccessMsg);
       onUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Rejection failed");
@@ -175,7 +180,7 @@ export function InvoiceDetailWorkbench({
       const updated = await api.reprocessInvoice(invoice.id);
       setInvoice(updated);
       await load();
-      setMessage("OCR & extraction pipeline re-executed.");
+      setMessage(t.reprocessSuccessMsg);
       onUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Reprocessing failed");
@@ -200,7 +205,7 @@ export function InvoiceDetailWorkbench({
   if (loading) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-        Loading invoice workbench...
+        {t.loadingWorkbench}
       </div>
     );
   }
@@ -208,7 +213,7 @@ export function InvoiceDetailWorkbench({
   if (!invoice) {
     return (
       <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-700">
-        {error || "Invoice not found."}
+        {error || t.invoiceNotFound}
       </div>
     );
   }
@@ -226,7 +231,7 @@ export function InvoiceDetailWorkbench({
             onClick={onBack}
             className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
           </button>
           <div>
             <div className="flex items-center gap-2.5">
@@ -236,8 +241,9 @@ export function InvoiceDetailWorkbench({
               <StatusBadge status={invoice.status} />
             </div>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              {invoice.filename} · {invoice.page_count} page(s) · {invoice.extraction_method || "pending"} ·
-              Confidence {Math.round(invoice.overall_confidence * 100)}%
+              {invoice.filename} · {interpolate(t.pagesCount, { count: invoice.page_count })} ·{" "}
+              {invoice.extraction_method || "pending"} ·{" "}
+              {interpolate(t.confidenceLabel, { pct: Math.round(invoice.overall_confidence * 100) })}
             </p>
           </div>
         </div>
@@ -249,7 +255,7 @@ export function InvoiceDetailWorkbench({
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Re-run OCR
+            {t.rerunOcr}
           </button>
           <button
             disabled={saving || isLocked}
@@ -257,7 +263,7 @@ export function InvoiceDetailWorkbench({
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-700 dark:hover:bg-slate-600"
           >
             <Save className="h-3.5 w-3.5" />
-            Save & Validate
+            {t.saveAndValidate}
           </button>
           <button
             disabled={saving || isLocked}
@@ -265,20 +271,16 @@ export function InvoiceDetailWorkbench({
             className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
           >
             <X className="h-3.5 w-3.5" />
-            Reject
+            {t.reject}
           </button>
           <button
             disabled={saving || isLocked || unresolvedErrors.length > 0}
             onClick={handleApprove}
-            title={
-              unresolvedErrors.length > 0
-                ? "Fix all validation errors before approving"
-                : "Approve invoice"
-            }
+            title={unresolvedErrors.length > 0 ? t.approveBlockedTip : t.approve}
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Check className="h-3.5 w-3.5" />
-            Approve
+            {t.approve}
           </button>
         </div>
       </div>
@@ -296,10 +298,10 @@ export function InvoiceDetailWorkbench({
 
       {/* Split Pane Workbench */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Left: Original Document Viewer */}
+        {/* Original Document Viewer */}
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5 text-xs font-medium text-slate-700 dark:border-slate-800 dark:text-slate-300">
-            <span>Source Document Preview</span>
+            <span>{t.sourcePreview}</span>
             <div className="flex items-center gap-2">
               {invoice.page_count > 1 && (
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
@@ -308,7 +310,7 @@ export function InvoiceDetailWorkbench({
                     disabled={previewPage <= 1}
                     className="rounded border border-slate-200 px-1.5 py-0.5 disabled:opacity-40 dark:border-slate-700"
                   >
-                    Prev
+                    {t.prevPage}
                   </button>
                   <span className="tabular-nums">
                     {previewPage}/{invoice.page_count}
@@ -318,7 +320,7 @@ export function InvoiceDetailWorkbench({
                     disabled={previewPage >= invoice.page_count}
                     className="rounded border border-slate-200 px-1.5 py-0.5 disabled:opacity-40 dark:border-slate-700"
                   >
-                    Next
+                    {t.nextPage}
                   </button>
                 </div>
               )}
@@ -328,7 +330,7 @@ export function InvoiceDetailWorkbench({
                 rel="noreferrer"
                 className="text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
               >
-                Open Raw
+                {t.openRaw}
               </a>
             </div>
           </div>
@@ -341,17 +343,20 @@ export function InvoiceDetailWorkbench({
           </div>
         </div>
 
-        {/* Right: Structured Data, Validation & Audit */}
+        {/* Structured Data, Validation & Audit */}
         <div className="rounded-xl border border-slate-200 bg-white lg:col-span-7 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex border-b border-slate-200 px-4 dark:border-slate-800">
             {[
-              { id: "fields", label: "Extracted Data" },
+              { id: "fields", label: t.tabExtractedData },
               {
                 id: "validation",
-                label: `Validation (${invoice.validation_issues.length})`,
+                label: interpolate(t.tabValidation, { count: invoice.validation_issues.length }),
               },
-              { id: "audit", label: `Audit Trail (${invoice.audit_logs.length})` },
-              { id: "raw", label: "OCR Text" },
+              {
+                id: "audit",
+                label: interpolate(t.tabAudit, { count: invoice.audit_logs.length }),
+              },
+              { id: "raw", label: t.tabOcrText },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -373,7 +378,9 @@ export function InvoiceDetailWorkbench({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-slate-500">Invoice Number</label>
+                      <label className="text-[11px] font-medium text-slate-500">
+                        {t.invoiceNumber}
+                      </label>
                       {renderConfidence("invoice_number")}
                     </div>
                     <input
@@ -385,7 +392,9 @@ export function InvoiceDetailWorkbench({
                   </div>
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-slate-500">Issue Date</label>
+                      <label className="text-[11px] font-medium text-slate-500">
+                        {t.issueDate}
+                      </label>
                       {renderConfidence("invoice_date")}
                     </div>
                     <input
@@ -398,7 +407,9 @@ export function InvoiceDetailWorkbench({
                   </div>
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-slate-500">Due Date</label>
+                      <label className="text-[11px] font-medium text-slate-500">
+                        {t.dueDate}
+                      </label>
                       {renderConfidence("due_date")}
                     </div>
                     <input
@@ -414,7 +425,9 @@ export function InvoiceDetailWorkbench({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-slate-500">Vendor Name</label>
+                      <label className="text-[11px] font-medium text-slate-500">
+                        {t.vendorName}
+                      </label>
                       {renderConfidence("vendor_name")}
                     </div>
                     <input
@@ -426,7 +439,7 @@ export function InvoiceDetailWorkbench({
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-slate-500">
-                      Vendor Tax ID
+                      {t.vendorTaxId}
                     </label>
                     <input
                       disabled={isLocked}
@@ -437,7 +450,9 @@ export function InvoiceDetailWorkbench({
                   </div>
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-slate-500">Customer Name</label>
+                      <label className="text-[11px] font-medium text-slate-500">
+                        {t.customerName}
+                      </label>
                       {renderConfidence("customer_name")}
                     </div>
                     <input
@@ -452,7 +467,7 @@ export function InvoiceDetailWorkbench({
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-slate-500">
-                      Currency
+                      {t.currency}
                     </label>
                     <input
                       disabled={isLocked}
@@ -463,7 +478,9 @@ export function InvoiceDetailWorkbench({
                   </div>
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-slate-500">Subtotal</label>
+                      <label className="text-[11px] font-medium text-slate-500">
+                        {t.subtotal}
+                      </label>
                       {renderConfidence("subtotal")}
                     </div>
                     <input
@@ -477,7 +494,7 @@ export function InvoiceDetailWorkbench({
                   </div>
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-slate-500">Tax</label>
+                      <label className="text-[11px] font-medium text-slate-500">{t.tax}</label>
                       {renderConfidence("tax")}
                     </div>
                     <input
@@ -491,7 +508,9 @@ export function InvoiceDetailWorkbench({
                   </div>
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-slate-500">Discount</label>
+                      <label className="text-[11px] font-medium text-slate-500">
+                        {t.discount}
+                      </label>
                       {renderConfidence("discount")}
                     </div>
                     <input
@@ -505,7 +524,9 @@ export function InvoiceDetailWorkbench({
                   </div>
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-slate-500">Total Amount</label>
+                      <label className="text-[11px] font-medium text-slate-500">
+                        {t.totalAmount}
+                      </label>
                       {renderConfidence("total_amount")}
                     </div>
                     <input
@@ -523,7 +544,7 @@ export function InvoiceDetailWorkbench({
                 <div>
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                      Line Items ({lineItems.length})
+                      {interpolate(t.lineItemsTitle, { count: lineItems.length })}
                     </span>
                     {!isLocked && (
                       <button
@@ -543,7 +564,7 @@ export function InvoiceDetailWorkbench({
                         }
                         className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
                       >
-                        <Plus className="h-3 w-3" /> Add Line
+                        <Plus className="h-3 w-3" /> {t.addLine}
                       </button>
                     )}
                   </div>
@@ -551,10 +572,10 @@ export function InvoiceDetailWorkbench({
                     <table className="w-full text-xs">
                       <thead className="bg-slate-50 text-[11px] text-slate-500 dark:bg-slate-950">
                         <tr>
-                          <th className="px-2.5 py-2 text-left">Description</th>
-                          <th className="w-20 px-2.5 py-2 text-right">Qty</th>
-                          <th className="w-24 px-2.5 py-2 text-right">Unit Price</th>
-                          <th className="w-24 px-2.5 py-2 text-right">Line Total</th>
+                          <th className="px-2.5 py-2 text-start">{t.colDescription}</th>
+                          <th className="w-20 px-2.5 py-2 text-end">{t.colQty}</th>
+                          <th className="w-24 px-2.5 py-2 text-end">{t.colUnitPrice}</th>
+                          <th className="w-24 px-2.5 py-2 text-end">{t.colLineTotal}</th>
                           {!isLocked && <th className="w-8 px-2" />}
                         </tr>
                       </thead>
@@ -562,7 +583,7 @@ export function InvoiceDetailWorkbench({
                         {lineItems.length === 0 ? (
                           <tr>
                             <td colSpan={5} className="px-3 py-4 text-center text-slate-400">
-                              No line items extracted.
+                              {t.noLineItems}
                             </td>
                           </tr>
                         ) : (
@@ -591,7 +612,7 @@ export function InvoiceDetailWorkbench({
                                     copy[idx] = { ...copy[idx], quantity: e.target.value };
                                     setLineItems(copy);
                                   }}
-                                  className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-right tabular-nums focus:border-indigo-400 focus:outline-none"
+                                  className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-end tabular-nums focus:border-indigo-400 focus:outline-none"
                                 />
                               </td>
                               <td className="px-2 py-1.5">
@@ -605,7 +626,7 @@ export function InvoiceDetailWorkbench({
                                     copy[idx] = { ...copy[idx], unit_price: e.target.value };
                                     setLineItems(copy);
                                   }}
-                                  className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-right tabular-nums focus:border-indigo-400 focus:outline-none"
+                                  className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-end tabular-nums focus:border-indigo-400 focus:outline-none"
                                 />
                               </td>
                               <td className="px-2 py-1.5">
@@ -619,11 +640,11 @@ export function InvoiceDetailWorkbench({
                                     copy[idx] = { ...copy[idx], line_total: e.target.value };
                                     setLineItems(copy);
                                   }}
-                                  className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-right font-medium tabular-nums focus:border-indigo-400 focus:outline-none"
+                                  className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-end font-medium tabular-nums focus:border-indigo-400 focus:outline-none"
                                 />
                               </td>
                               {!isLocked && (
-                                <td className="px-2 py-1.5 text-right">
+                                <td className="px-2 py-1.5 text-end">
                                   <button
                                     onClick={() =>
                                       setLineItems((prev) => prev.filter((_, i) => i !== idx))
@@ -646,7 +667,7 @@ export function InvoiceDetailWorkbench({
                   <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2 dark:border-slate-800">
                     <div>
                       <label className="mb-1 block text-[11px] font-medium text-slate-500">
-                        Reviewer Identity
+                        {t.reviewerIdentity}
                       </label>
                       <input
                         value={actor}
@@ -656,12 +677,12 @@ export function InvoiceDetailWorkbench({
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-medium text-slate-500">
-                        Edit / Decision Note
+                        {t.editDecisionNote}
                       </label>
                       <input
                         value={editReason}
                         onChange={(e) => setEditReason(e.target.value)}
-                        placeholder="Reason for correction or approval note..."
+                        placeholder={t.editNotePlaceholder}
                         className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
                       />
                     </div>
@@ -674,49 +695,65 @@ export function InvoiceDetailWorkbench({
               <div className="space-y-2.5">
                 {invoice.validation_issues.length === 0 ? (
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
-                    All deterministic financial, completeness, and duplicate checks passed.
+                    {t.allChecksPassed}
                   </div>
                 ) : (
-                  invoice.validation_issues.map((issue) => (
-                    <div
-                      key={issue.id}
-                      className={`rounded-lg border p-3 text-xs ${
-                        issue.severity === "error"
-                          ? "border-rose-200 bg-rose-50/70 dark:border-rose-900/50 dark:bg-rose-950/30"
-                          : issue.severity === "warning"
-                            ? "border-amber-200 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/30"
-                            : "border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 font-semibold">
-                          {issue.severity === "error" ? (
-                            <AlertCircle className="h-4 w-4 text-rose-600" />
-                          ) : issue.severity === "warning" ? (
-                            <AlertTriangle className="h-4 w-4 text-amber-600" />
-                          ) : (
-                            <Info className="h-4 w-4 text-slate-500" />
-                          )}
-                          <span>{issue.code}</span>
-                          {issue.field && (
-                            <span className="rounded bg-white/70 px-1.5 py-0.5 text-[10px] font-normal text-slate-600 dark:bg-slate-900 dark:text-slate-300">
-                              {issue.field}
+                  invoice.validation_issues.map((issue) => {
+                    const localizedMessage =
+                      validationCodeLabels[lang]?.[issue.code] ?? issue.message;
+                    return (
+                      <div
+                        key={issue.id}
+                        className={`rounded-lg border p-3 text-xs ${
+                          issue.severity === "error"
+                            ? "border-rose-200 bg-rose-50/70 dark:border-rose-900/50 dark:bg-rose-950/30"
+                            : issue.severity === "warning"
+                              ? "border-amber-200 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/30"
+                              : "border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2 font-semibold">
+                            {issue.severity === "error" ? (
+                              <AlertCircle className="h-4 w-4 text-rose-600" />
+                            ) : issue.severity === "warning" ? (
+                              <AlertTriangle className="h-4 w-4 text-amber-600" />
+                            ) : (
+                              <Info className="h-4 w-4 text-slate-500" />
+                            )}
+                            <span>{issue.code}</span>
+                            {issue.field && (
+                              <span className="rounded bg-white/70 px-1.5 py-0.5 text-[10px] font-normal text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+                                {issue.field}
+                              </span>
+                            )}
+                          </div>
+                          {issue.resolved && (
+                            <span className="text-[10px] font-medium text-emerald-600">
+                              {t.resolved}
                             </span>
                           )}
                         </div>
-                        {issue.resolved && (
-                          <span className="text-[10px] font-medium text-emerald-600">Resolved</span>
+                        <p className="mt-1 text-slate-700 dark:text-slate-300">
+                          {localizedMessage}
+                        </p>
+                        {(issue.expected_value || issue.actual_value) && (
+                          <div className="mt-1.5 flex gap-4 text-[11px] tabular-nums text-slate-500">
+                            {issue.expected_value && (
+                              <span>
+                                {t.expected}: {issue.expected_value}
+                              </span>
+                            )}
+                            {issue.actual_value && (
+                              <span>
+                                {t.actual}: {issue.actual_value}
+                              </span>
+                            )}
+                          </div>
                         )}
                       </div>
-                      <p className="mt-1 text-slate-700 dark:text-slate-300">{issue.message}</p>
-                      {(issue.expected_value || issue.actual_value) && (
-                        <div className="mt-1.5 flex gap-4 text-[11px] tabular-nums text-slate-500">
-                          {issue.expected_value && <span>Expected: {issue.expected_value}</span>}
-                          {issue.actual_value && <span>Actual: {issue.actual_value}</span>}
-                        </div>
-                      )}
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             )}
@@ -736,13 +773,13 @@ export function InvoiceDetailWorkbench({
                           {entry.field_name ? ` (${entry.field_name})` : ""}
                         </span>
                         <span className="text-[11px] text-slate-400">
-                          {new Date(entry.created_at).toLocaleString()}
+                          {new Date(entry.created_at).toLocaleString(locale)}
                         </span>
                       </div>
                       <div className="mt-0.5 text-[11px] text-slate-500">
-                        by <span className="font-medium">{entry.actor}</span>
-                        {entry.old_value !== null && ` · from "${entry.old_value}"`}
-                        {entry.new_value !== null && ` · to "${entry.new_value}"`}
+                        {t.byActor} <span className="font-medium">{entry.actor}</span>
+                        {entry.old_value !== null && ` · ${t.fromValue} "${entry.old_value}"`}
+                        {entry.new_value !== null && ` · ${t.toValue} "${entry.new_value}"`}
                       </div>
                       {entry.reason && (
                         <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-400">
@@ -756,8 +793,11 @@ export function InvoiceDetailWorkbench({
             )}
 
             {activeTab === "raw" && (
-              <pre className="max-h-[580px] overflow-auto rounded-lg bg-slate-950 p-4 text-[11px] leading-relaxed text-slate-200">
-                {invoice.raw_text || "No OCR text recorded."}
+              <pre
+                dir="auto"
+                className="max-h-[580px] overflow-auto rounded-lg bg-slate-950 p-4 text-[11px] leading-relaxed text-slate-200"
+              >
+                {invoice.raw_text || t.noOcrText}
               </pre>
             )}
           </div>

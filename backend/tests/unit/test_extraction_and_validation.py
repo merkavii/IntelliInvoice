@@ -165,3 +165,62 @@ def test_deterministic_validation_detects_duplicates(
         repository=repo,
     )
     assert any(i.code == "DUPLICATE_FILE" for i in report.issues)
+
+
+def test_extractor_parses_persian_invoice_with_jalali_dates_and_digits(
+    test_settings: Settings,
+) -> None:
+    raw_text = """
+    فروشنده: شرکت پردازش هوشمند پارس
+    شناسه ملی: 14009876543
+    شماره فاکتور: FA-1405-88
+    تاریخ فاکتور: ۱۴۰۵/۰۹/۰۱
+    تاریخ سررسید: ۱۴۰۵/۰۹/۱۵
+    خریدار: گروه فناوری آوا
+
+    شرح کالا   تعداد   قیمت واحد   جمع
+    سرور محاسباتی   ۲   ۵۰۰,۰۰۰   ۱,۰۰۰,۰۰۰ تومان
+
+    جمع جزء: ۱,۰۰۰,۰۰۰ تومان
+    مالیات بر ارزش افزوده (۹٪): ۹۰,۰۰۰ تومان
+    تخفیف: ۴۰,۰۰۰ تومان
+    مبلغ قابل پرداخت: ۱,۰۵۰,۰۰۰ تومان
+    """
+    doc = ProcessedDocument(
+        document_type=DocumentType.PDF_DIGITAL,
+        page_count=1,
+        pages=[
+            ProcessedPage(
+                page_number=1,
+                width=595.0,
+                height=842.0,
+                raw_text=raw_text,
+                is_scanned=False,
+                mean_confidence=0.97,
+            )
+        ],
+        combined_text=raw_text,
+        mean_ocr_confidence=0.97,
+    )
+
+    extracted = HybridInvoiceExtractor().extract(doc)
+    assert extracted.invoice_number == "FA-1405-88"
+    assert extracted.invoice_date == date(2026, 11, 22)
+    assert extracted.due_date == date(2026, 12, 6)
+    assert extracted.vendor.name == "شرکت پردازش هوشمند پارس"
+    assert extracted.vendor.tax_id == "14009876543"
+    assert extracted.customer.name == "گروه فناوری آوا"
+    assert extracted.currency == "IRT"
+    assert len(extracted.line_items) == 1
+    assert extracted.line_items[0].quantity == Decimal("2")
+    assert extracted.line_items[0].unit_price == Decimal("500000")
+    assert extracted.line_items[0].line_total == Decimal("1000000")
+    assert extracted.subtotal == Decimal("1000000")
+    assert extracted.tax == Decimal("90000")
+    assert extracted.discount == Decimal("40000")
+    assert extracted.total_amount == Decimal("1050000")
+
+    report = DeterministicValidationEngine(test_settings).validate(extracted)
+    assert report.is_valid is True
+    assert report.error_count == 0
+

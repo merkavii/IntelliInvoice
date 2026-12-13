@@ -28,7 +28,13 @@ _CURRENCY_MAP = {
     "CHF": "CHF",
     "JPY": "JPY",
     "¥": "JPY",
+    "IRR": "IRR",
+    "IRT": "IRT",
+    "ریال": "IRR",
+    "تومان": "IRT",
 }
+
+_DIGIT_TRANSLATION = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫٬،", "01234567890123456789.,,")
 
 _DATE_FORMATS = (
     "%Y-%m-%d",
@@ -47,22 +53,65 @@ _DATE_FORMATS = (
 )
 
 _MONEY_PATTERN = re.compile(
-    r"(?:US\$|USD|EUR|GBP|CAD|AUD|AED|CHF|JPY|[$€£¥])?\s*"
+    r"(?:US\$|USD|EUR|GBP|CAD|AUD|AED|CHF|JPY|IRR|IRT|ریال|تومان|[$€£¥])?\s*"
     r"(\(?\s*-?\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?\s*\)?|\(?\s*-?\d+(?:\.\d{1,4})?\s*\)?)"
 )
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?)\d{3,4}[\s.-]?\d{3,4}")
 _TAX_ID_RE = re.compile(
-    r"(?:TAX\s*ID|VAT(?:\s*NO|\s*ID)?|EIN|TIN|ABN|GSTIN)\s*[:#-]?\s*([A-Z0-9-]{5,25})",
+    r"(?:TAX\s*ID|VAT(?:\s*NO|\s*ID)?|EIN|TIN|ABN|GSTIN|شناسه\s*ملی|کد\s*اقتصادی)\s*[:#-]?\s*([A-Z0-9-]{5,25})",
     re.IGNORECASE,
 )
+
+
+def _normalize_digits(text: str) -> str:
+    """Convert Persian/Arabic-Indic numerals and separators to ASCII equivalents."""
+    return text.translate(_DIGIT_TRANSLATION)
+
+
+def _jalali_to_gregorian(jy: int, jm: int, jd: int) -> date | None:
+    """Convert Solar Hijri (Jalali) date (1300-1499) to Gregorian datetime.date."""
+    if not (1300 <= jy <= 1499 and 1 <= jm <= 12 and 1 <= jd <= 31):
+        return None
+    jy += 1595
+    days = (
+        -355668
+        + (365 * jy)
+        + ((jy // 33) * 8)
+        + (((jy % 33) + 3) // 4)
+        + jd
+        + ((jm - 1) * 31 if jm < 7 else ((jm - 7) * 30) + 186)
+    )
+    gy = 400 * (days // 146097)
+    days %= 146097
+    if days > 36524:
+        days -= 1
+        gy += 100 * (days // 36524)
+        days %= 36524
+        if days >= 365:
+            days += 1
+    gy += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        gy += (days - 1) // 365
+        days = (days - 1) % 365
+    gd = days + 1
+    sal_a = [0, 31, 29 if ((gy % 4 == 0 and gy % 100 != 0) or (gy % 400 == 0)) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    gm = 0
+    while gm < 13 and gd > sal_a[gm]:
+        gd -= sal_a[gm]
+        gm += 1
+    try:
+        return date(gy, gm, gd)
+    except ValueError:
+        return None
 
 
 def _parse_decimal(raw: str | None) -> Decimal | None:
     if not raw:
         return None
-    cleaned = raw.strip()
+    cleaned = _normalize_digits(raw).strip()
     negative = False
     if cleaned.startswith("(") and cleaned.endswith(")"):
         negative = True
@@ -89,9 +138,21 @@ def _parse_decimal(raw: str | None) -> Decimal | None:
 def _parse_date(raw: str | None) -> date | None:
     if not raw:
         return None
-    candidate = re.sub(r"\s+", " ", raw.strip()).rstrip(".,;")
+    candidate = _normalize_digits(re.sub(r"\s+", " ", raw.strip())).rstrip(".,;")
     # Strip ordinal suffixes like 1st, 2nd, 3rd, 4th
     candidate = re.sub(r"(\d+)(st|nd|rd|th)\b", r"\1", candidate, flags=re.IGNORECASE)
+
+    # Check Jalali YYYY/MM/DD or YYYY-MM-DD (13xx or 14xx)
+    m_jalali = re.match(r"^(1[34]\d{2})[/-](\d{1,2})[/-](\d{1,2})$", candidate)
+    if m_jalali:
+        converted = _jalali_to_gregorian(
+            int(m_jalali.group(1)),
+            int(m_jalali.group(2)),
+            int(m_jalali.group(3)),
+        )
+        if converted is not None:
+            return converted
+
     for fmt in _DATE_FORMATS:
         try:
             return datetime.strptime(candidate, fmt).date()
@@ -126,20 +187,31 @@ class HybridInvoiceExtractor:
 
     def extract(self, document: ProcessedDocument) -> ExtractedInvoiceData:
         text = document.combined_text or ""
-        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        normalized_text = _normalize_digits(text)
+        lines = [ln.strip() for ln in normalized_text.splitlines() if ln.strip()]
         all_words = [w for page in document.pages for w in page.words]
         base_conf = document.mean_ocr_confidence or 0.7
 
-        currency = self._extract_currency(text)
+        currency = self._extract_currency(normalized_text)
         invoice_number, inv_num_score = self._extract_invoice_number(lines)
         invoice_date, inv_date_score = self._extract_labeled_date(
             lines,
-            labels=("invoice date", "inv date", "issue date", "date of issue", "dated", "date"),
-            exclude_labels=("due", "payment"),
+            labels=(
+                "invoice date",
+                "inv date",
+                "issue date",
+                "date of issue",
+                "dated",
+                "date",
+                "تاریخ فاکتور",
+                "تاریخ صدور",
+                "تاریخ",
+            ),
+            exclude_labels=("due", "payment", "سررسید", "پرداخت"),
         )
         due_date, due_date_score = self._extract_labeled_date(
             lines,
-            labels=("due date", "payment due", "pay by", "due on"),
+            labels=("due date", "payment due", "pay by", "due on", "تاریخ سررسید", "سررسید", "مهلت پرداخت"),
         )
 
         vendor = self._extract_vendor(lines)
@@ -149,16 +221,26 @@ class HybridInvoiceExtractor:
 
         subtotal, subtotal_score = self._extract_labeled_amount(
             lines,
-            labels=("subtotal", "sub total", "sub-total", "net amount", "taxable amount"),
+            labels=(
+                "subtotal",
+                "sub total",
+                "sub-total",
+                "net amount",
+                "taxable amount",
+                "جمع جزء",
+                "جمع اقلام",
+                "مبلغ قبل از مالیات",
+                "جمع قبل از تخفیف",
+            ),
         )
         tax, tax_score = self._extract_labeled_amount(
             lines,
-            labels=("sales tax", "vat", "gst", "tax"),
+            labels=("sales tax", "vat", "gst", "tax", "مالیات بر ارزش افزوده", "ارزش افزوده", "مالیات"),
             ignore_percentage_only=True,
         )
         discount, discount_score = self._extract_labeled_amount(
             lines,
-            labels=("discount", "total discount", "promo"),
+            labels=("discount", "total discount", "promo", "تخفیف کل", "تخفیف"),
             allow_negative=True,
         )
         if discount is not None and discount < 0:
@@ -174,6 +256,11 @@ class HybridInvoiceExtractor:
                 "total due",
                 "invoice total",
                 "total",
+                "مبلغ قابل پرداخت",
+                "قابل پرداخت",
+                "جمع کل",
+                "مبلغ کل",
+                "جمع فاکتور",
             ),
             exclude_prefixes=("sub", "line", "item"),
         )
@@ -223,9 +310,13 @@ class HybridInvoiceExtractor:
 
     @staticmethod
     def _extract_currency(text: str) -> str:
-        for code in ("USD", "EUR", "GBP", "CAD", "AUD", "AED", "CHF", "JPY"):
+        for code in ("USD", "EUR", "GBP", "CAD", "AUD", "AED", "CHF", "JPY", "IRR", "IRT"):
             if re.search(rf"\b{code}\b", text):
                 return code
+        if "تومان" in text:
+            return "IRT"
+        if "ریال" in text:
+            return "IRR"
         for symbol, code in _CURRENCY_MAP.items():
             if len(symbol) == 1 and symbol in text:
                 return code
@@ -235,7 +326,8 @@ class HybridInvoiceExtractor:
     def _extract_invoice_number(lines: list[str]) -> tuple[str | None, float]:
         patterns = [
             re.compile(
-                r"(?:invoice\s*(?:number|no\.?|#)|inv\s*(?:no\.?|#)|bill\s*no\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/_-]{2,30})",
+                r"(?:invoice\s*(?:number|no\.?|#)|inv\s*(?:no\.?|#)|bill\s*no\.?"
+                r"|شماره\s*فاکتور|شماره\s*صورتحساب|شماره\s*سریال)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/_-]{1,30})",
                 re.IGNORECASE,
             ),
             re.compile(r"\b(INV[-_/]\d{2,12}(?:[-_/]\d+)?)\b", re.IGNORECASE),
@@ -348,12 +440,17 @@ class HybridInvoiceExtractor:
     def _extract_vendor(self, lines: list[str]) -> PartyInfo:
         # 1. Explicit Vendor/From/Seller anchor
         for idx, ln in enumerate(lines[:30]):
-            m = re.match(r"^(?:vendor|from|seller|supplier)\s*:\s*(.*)$", ln, re.IGNORECASE)
+            m = re.match(
+                r"^(?:vendor|from|seller|supplier|فروشنده|صادرکننده|نام\s*فروشنده)\s*:\s*(.*)$",
+                ln,
+                re.IGNORECASE,
+            )
             if m:
                 block = [m.group(1).strip()] if m.group(1).strip() else []
                 for nxt in lines[idx + 1 : idx + 6]:
                     if re.match(
-                        r"^(?:bill\s*to|customer|client|ship\s*to|invoice\s*(?:no|#|date)|date)\b",
+                        r"^(?:bill\s*to|customer|client|ship\s*to|invoice\s*(?:no|#|date)|date"
+                        r"|خریدار|مشتری|شماره\s*فاکتور|تاریخ)\b",
                         nxt,
                         re.IGNORECASE,
                     ):
@@ -365,7 +462,7 @@ class HybridInvoiceExtractor:
         header_block: list[str] = []
         for ln in lines[:10]:
             if re.match(
-                r"^(?:invoice\b|tax\s+invoice\b|bill\s*to|sold\s*to|customer|date\b)",
+                r"^(?:invoice\b|tax\s+invoice\b|bill\s*to|sold\s*to|customer|date\b|صورتحساب|فاکتور|خریدار|تاریخ)",
                 ln,
                 re.IGNORECASE,
             ):
@@ -380,17 +477,18 @@ class HybridInvoiceExtractor:
     def _extract_customer(self, lines: list[str]) -> PartyInfo:
         for idx, ln in enumerate(lines):
             m = re.match(
-                r"^(?:bill\s*to|sold\s*to|customer|client|billed\s*to|to)\s*:\s*(.*)$",
+                r"^(?:bill\s*to|sold\s*to|customer|client|billed\s*to|to|خریدار|نام\s*خریدار|مشتری|صورتحساب\s*به\s*نام)\s*:\s*(.*)$",
                 ln,
                 re.IGNORECASE,
             )
-            if m or re.match(r"^(?:bill\s*to|sold\s*to|customer|client)\s*$", ln, re.IGNORECASE):
+            if m or re.match(r"^(?:bill\s*to|sold\s*to|customer|client|خریدار|مشتری)\s*$", ln, re.IGNORECASE):
                 block: list[str] = []
                 if m and m.group(1).strip():
                     block.append(m.group(1).strip())
                 for nxt in lines[idx + 1 : idx + 6]:
                     if re.match(
-                        r"^(?:description|item|qty|quantity|invoice\s*(?:no|#|date)|due\s*date|subtotal|ship\s*to)\b",
+                        r"^(?:description|item|qty|quantity|invoice\s*(?:no|#|date)|due\s*date|subtotal|ship\s*to"
+                        r"|شرح|نام\s*کالا|تعداد|تاریخ|جمع)\b",
                         nxt,
                         re.IGNORECASE,
                     ):
@@ -427,19 +525,35 @@ class HybridInvoiceExtractor:
                     continue
                 headers = [h.lower() for h in table[0]]
                 desc_col = next(
-                    (i for i, h in enumerate(headers) if any(k in h for k in ("desc", "item", "service", "product"))),
+                    (
+                        i
+                        for i, h in enumerate(headers)
+                        if any(k in h for k in ("desc", "item", "service", "product", "شرح", "کالا", "خدمت"))
+                    ),
                     None,
                 )
                 qty_col = next(
-                    (i for i, h in enumerate(headers) if any(k in h for k in ("qty", "quant", "hours", "units"))),
+                    (
+                        i
+                        for i, h in enumerate(headers)
+                        if any(k in h for k in ("qty", "quant", "hours", "units", "تعداد", "مقدار"))
+                    ),
                     None,
                 )
                 price_col = next(
-                    (i for i, h in enumerate(headers) if any(k in h for k in ("unit", "rate", "price"))),
+                    (
+                        i
+                        for i, h in enumerate(headers)
+                        if any(k in h for k in ("unit", "rate", "price", "فی", "قیمت واحد", "قیمت"))
+                    ),
                     None,
                 )
                 total_col = next(
-                    (i for i, h in enumerate(headers) if any(k in h for k in ("amount", "total", "ext"))),
+                    (
+                        i
+                        for i, h in enumerate(headers)
+                        if any(k in h for k in ("amount", "total", "ext", "جمع", "مبلغ کل"))
+                    ),
                     None,
                 )
                 if desc_col is None or total_col is None:
@@ -482,7 +596,7 @@ class HybridInvoiceExtractor:
         row_3_nums = re.compile(
             r"^(?P<desc>.+?)\s+(?P<qty>\d+(?:\.\d+)?)\s+"
             r"(?:[$€£]?\s*(?P<price>\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?|\d+(?:\.\d{1,4})?))\s+"
-            r"(?:[$€£]?\s*(?P<total>\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?|\d+(?:\.\d{1,4})?))$"
+            r"(?:[$€£]?\s*(?P<total>\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?|\d+(?:\.\d{1,4})?))\s*(?:ریال|تومان|IRR|IRT)?$"
         )
         row_2_nums = re.compile(
             r"^(?P<desc>.+?)\s+(?P<qty>\d+(?:\.\d+)?)\s*x\s*"
@@ -492,14 +606,16 @@ class HybridInvoiceExtractor:
 
         for ln in lines:
             lower = ln.lower()
-            if re.search(r"\b(?:description|item|service)\b", lower) and re.search(
-                r"\b(?:qty|quantity|hours|rate|price|amount|total)\b", lower
+            if (
+                re.search(r"\b(?:description|item|service)\b|شرح|نام\s*کالا|کالا", lower)
+                and re.search(r"\b(?:qty|quantity|hours|rate|price|amount|total)\b|تعداد|مقدار|فی|قیمت|جمع|مبلغ", lower)
             ):
                 in_table = True
                 continue
 
             if in_table and re.match(
-                r"^(?:subtotal|sub-total|sub total|tax|vat|gst|discount|total\b|amount due|notes|thank you)",
+                r"^(?:subtotal|sub-total|sub total|tax|vat|gst|discount|total\b|amount due|notes|thank you"
+                r"|جمع\s*جزء|جمع\s*اقلام|جمع\s*کل|مبلغ\s*کل|قابل\s*پرداخت|مالیات|تخفیف)",
                 lower,
             ):
                 in_table = False
@@ -508,7 +624,11 @@ class HybridInvoiceExtractor:
             m = row_3_nums.match(ln) or row_2_nums.match(ln)
             if m:
                 desc = m.group("desc").strip(" -|")
-                if re.match(r"^(?:subtotal|tax|vat|discount|total|invoice|due|page)\b", desc, re.IGNORECASE):
+                if re.match(
+                    r"^(?:subtotal|tax|vat|discount|total|invoice|due|page|جمع|مالیات|تخفیف|مبلغ|شماره|تاریخ)\b",
+                    desc,
+                    re.IGNORECASE,
+                ):
                     continue
                 qty = _parse_decimal(m.group("qty"))
                 unit_price = _parse_decimal(m.group("price"))

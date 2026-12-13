@@ -1,6 +1,8 @@
 import { useState, type ChangeEvent, type DragEvent } from "react";
 import { CheckCircle2, FileUp, Loader2, X, XCircle } from "lucide-react";
 import { api } from "../api/client";
+import { useLanguage } from "../i18n/LanguageContext";
+import { interpolate } from "../i18n/translations";
 import type { BatchUploadResponse } from "../types/invoice";
 
 interface UploadModalProps {
@@ -10,6 +12,7 @@ interface UploadModalProps {
 }
 
 export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
+  const { t } = useLanguage();
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,10 +63,10 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
         <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Upload Invoice Documents
+              {t.uploadTitle}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Supports digital & scanned PDF, PNG, and JPG up to 20 MB per file.
+              {t.uploadSubtitle}
             </p>
           </div>
           <button
@@ -89,11 +92,11 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
         >
           <FileUp className="h-8 w-8 text-slate-400" />
           <p className="mt-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-            Drag and drop invoice files here
+            {t.dropzoneTitle}
           </p>
-          <p className="mt-1 text-xs text-slate-500">or select one or multiple files for batch ingestion</p>
+          <p className="mt-1 text-xs text-slate-500">{t.dropzoneHint}</p>
           <label className="mt-4 cursor-pointer rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500">
-            Browse Files
+            {t.browseFiles}
             <input
               type="file"
               multiple
@@ -139,7 +142,10 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
         {batchResult && (
           <div className="mt-4 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-950">
             <div className="font-medium text-slate-800 dark:text-slate-200">
-              Batch complete: {batchResult.accepted_count} accepted, {batchResult.rejected_count} rejected
+              {interpolate(t.batchSummary, {
+                accepted: batchResult.accepted_count,
+                rejected: batchResult.rejected_count,
+              })}
             </div>
             <div className="max-h-32 space-y-1 overflow-y-auto">
               {batchResult.results.map((r, i) => (
@@ -162,7 +168,7 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
             onClick={onClose}
             className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            Close
+            {t.close}
           </button>
           <button
             disabled={files.length === 0 || uploading}
@@ -170,7 +176,9 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
             className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {uploading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {files.length > 1 ? `Process Batch (${files.length})` : "Process Invoice"}
+            {files.length > 1
+              ? interpolate(t.processBatch, { count: files.length })
+              : t.processInvoice}
           </button>
         </div>
       </div>

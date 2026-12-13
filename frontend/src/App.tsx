@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { FileCheck2, Moon, RefreshCw, Sun, Upload } from "lucide-react";
+import { FileCheck2, Languages, Moon, RefreshCw, Sun, Upload } from "lucide-react";
 import { api } from "./api/client";
 import { InvoiceDetailWorkbench } from "./components/InvoiceDetailWorkbench";
 import { InvoiceList } from "./components/InvoiceList";
 import { StatsCards } from "./components/StatsCards";
 import { UploadModal } from "./components/UploadModal";
+import { useLanguage } from "./i18n/LanguageContext";
 import type { DashboardStats, InvoiceStatus, InvoiceSummary } from "./types/invoice";
 
 export function App() {
+  const { t, toggleLang } = useLanguage();
   const [darkMode, setDarkMode] = useState(() => {
     return localStorage.getItem("intelliinvoice_theme") === "dark";
   });
@@ -75,25 +77,32 @@ export function App() {
             </div>
             <div>
               <h1 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
-                IntelliInvoice
+                {t.appName}
               </h1>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Accounts Payable Extraction & Validation
+                {t.appSubtitle}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <button
+              onClick={toggleLang}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <Languages className="h-3.5 w-3.5" />
+              {t.switchLanguageLabel}
+            </button>
+            <button
               onClick={() => void fetchData()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-              Refresh
+              {t.refresh}
             </button>
             <button
               onClick={() => setDarkMode((d) => !d)}
-              aria-label="Toggle dark mode"
+              aria-label={t.toggleDarkMode}
               className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -103,7 +112,7 @@ export function App() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
             >
               <Upload className="h-3.5 w-3.5" />
-              Upload Invoice
+              {t.uploadInvoice}
             </button>
           </div>
         </div>

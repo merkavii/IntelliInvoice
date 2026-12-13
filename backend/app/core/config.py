@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     # OCR & Processing
     tesseract_cmd: str = "D:/Tesseract-OCR/tesseract.exe"
     ocr_dpi: int = Field(default=300, ge=150, le=600)
-    ocr_language: str = "eng"
+    ocr_language: str = "eng+fas"
     min_digital_text_chars: int = 80
 
     # Validation & HITL Thresholds
