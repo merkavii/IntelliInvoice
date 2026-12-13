@@ -230,6 +230,7 @@ def get_invoice_document(
         path=path,
         media_type=invoice.content_type,
         filename=invoice.filename,
+        content_disposition_type="inline",
     )
 
 
