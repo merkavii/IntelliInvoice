@@ -1,0 +1,82 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: intelliinvoice
+      POSTGRES_PASSWORD: intelliinvoice_dev_password
+      POSTGRES_DB: intelliinvoice
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U intelliinvoice"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ..
+      dockerfile: docker/backend.Dockerfile
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      LOG_FORMAT: json
+      DATABASE_URL: postgresql+psycopg://intelliinvoice:intelliinvoice_dev_password@postgres:5432/intelliinvoice
+      STORAGE_DIR: /app/data/storage
+      TESSERACT_CMD: tesseract
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      CELERY_TASK_ALWAYS_EAGER: "false"
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost"]'
+    volumes:
+      - invoice_storage:/app/data/storage
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ..
+      dockerfile: docker/backend.Dockerfile
+    command: celery -A app.infrastructure.queue.celery_app:celery_app worker --loglevel=info
+    environment:
+      APP_ENV: production
+      LOG_FORMAT: json
+      DATABASE_URL: postgresql+psycopg://intelliinvoice:intelliinvoice_dev_password@postgres:5432/intelliinvoice
+      STORAGE_DIR: /app/data/storage
+      TESSERACT_CMD: tesseract
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      CELERY_TASK_ALWAYS_EAGER: "false"
+    volumes:
+      - invoice_storage:/app/data/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: docker/frontend.Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  invoice_storage:
