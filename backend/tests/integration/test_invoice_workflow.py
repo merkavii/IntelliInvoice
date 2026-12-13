@@ -92,6 +92,10 @@ def test_full_digital_pdf_upload_validation_and_approval(client: TestClient) -> 
     assert doc_res.status_code == 200
     assert doc_res.headers["content-type"] == "application/pdf"
 
+    preview_res = client.get(f"/api/v1/invoices/{invoice_id}/preview?page=1")
+    assert preview_res.status_code == 200
+    assert preview_res.headers["content-type"] == "image/png"
+
     # Approve invoice
     approve_res = client.post(
         f"/api/v1/invoices/{invoice_id}/approve",

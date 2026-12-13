@@ -12,7 +12,8 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
+import pymupdf
 from sqlalchemy.orm import Session
 
 from app.application.ingestion import DocumentIngestionService
@@ -232,6 +233,38 @@ def get_invoice_document(
         filename=invoice.filename,
         content_disposition_type="inline",
     )
+
+
+@router.get(
+    "/{invoice_id}/preview",
+    summary="Render a PDF page or image as PNG for universal browser preview",
+)
+def get_invoice_preview(
+    invoice_id: uuid.UUID,
+    page: int = Query(default=1, ge=1),
+    db: Session = Depends(get_db),
+) -> Response:
+    repo = InvoiceRepository(db)
+    invoice = repo.get_by_id(invoice_id, include_relations=False)
+    if invoice is None:
+        raise EntityNotFoundError(f"Invoice {invoice_id} not found.")
+    path = Path(invoice.storage_path)
+    if not path.exists():
+        raise EntityNotFoundError("Stored document file is missing.")
+
+    if invoice.content_type != "application/pdf":
+        return FileResponse(
+            path=path,
+            media_type=invoice.content_type,
+            filename=invoice.filename,
+            content_disposition_type="inline",
+        )
+
+    with pymupdf.open(str(path)) as doc:
+        page_idx = min(max(page - 1, 0), max(doc.page_count - 1, 0))
+        pixmap = doc.load_page(page_idx).get_pixmap(dpi=150, alpha=False)
+        png_bytes = pixmap.tobytes("png")
+    return Response(content=png_bytes, media_type="image/png")
 
 
 @router.get(

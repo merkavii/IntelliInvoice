@@ -64,6 +64,10 @@ export const api = {
     return `${API_BASE}/invoices/${id}/document`;
   },
 
+  getPreviewUrl(id: string, page = 1): string {
+    return `${API_BASE}/invoices/${id}/preview?page=${page}`;
+  },
+
   uploadSingle(file: File, sync = true): Promise<InvoiceDetail> {
     const form = new FormData();
     form.append("file", file);
